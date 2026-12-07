@@ -35,11 +35,12 @@ Every external `USER_INPUT` / inter-agent ping risks a **43.5% prefix reset** at
 - **DO**: Give workers / subagents a **complete, self-contained brief** (goal, target files, acceptance checks, stop condition) so they execute in **one continuous hot tool loop** (`96%–98.2%` hit rate) instead of 5–10 fragmented back-and-forth turns.
 - **DO**: When you are the worker, finish the entire logical slice before returning control — do not pause mid-task to ask trivial confirmation questions that force an extra `USER_INPUT` round-trip.
 
-### Rule 2: Batch & Parallelize Independent Tool Calls (Defeat the 2,050 Tail Tax)
-Every extra turn pays at least ~2,050 fresh tokens.
-- **DO**: Issue all independent `read_file`, search, `git`, and diagnostic calls **in parallel in one turn**.
+### Rule 2: Precision Batching — Parallelize Known Reads, Never Speculatively Over-Read
+Every extra turn pays at least ~2,050 fresh tokens, **but** blindly reading 10 speculative files in parallel inflates fresh input far more than 2,050 tokens per turn (observed in Fair A/B Scenario 1: 47 speculative tool calls cost `$0.83` vs 34 targeted calls at `$0.60`, even with 35% fewer turns).
+- **DO**: Batch **only already-identified, directly needed** reads/searches in parallel (e.g., 1 fast `rg`/`git grep` to locate exact files & line ranges, then 1 parallel batch of targeted `read_file` calls with `StartLine`/`EndLine`).
 - **DO**: Combine related verification checks into **one compound command** (e.g., focused tests + lint in one shell call).
-- **DON'T**: Never issue 1 file read per turn when the next 3–6 reads are already known; never re-read unchanged files.
+- **DON'T**: Never dump entire 1,000-line files or speculatively read extra "just in case" files solely to maximize parallelism.
+- **DON'T**: Never issue 1 trivial read per turn when the next 3–5 exact targets are already known; never re-read unchanged files.
 
 ### Rule 3: Zero Polling Loops (Prevent Context Bloat & Compaction Storms)
 Repeated `status` / `sleep` polling pays the 2,050 tail tax every turn AND pushes context toward the 450k compaction cliff.
@@ -54,9 +55,10 @@ Repeated `status` / `sleep` polling pays the 2,050 tail tax every turn AND pushe
 
 ### Rule 5: Hot-Preserve, Cold-Reset (Worker Conservative + Lead Fallback)
 - **Hot** (`< 3 min` since last turn, same task): Protect the prefix strictly. Do not mutate system instructions, tool sets, or `/compact` mid-burst.
-- **Cold** (task finished, OR idle `>= 10 min` with context `>= 100k`): Server cache is already cold; carrying old history into a new task pays a full cold-start re-bill for zero benefit.
+- **Cold / Task Boundary** (task finished, OR idle `>= 10 min` with context `>= 100k`): Never carry an unrelated 100k–400k task history into a new task. In Fair A/B Scenario 2, starting Task 2 inside a finished 110k session hit a `USER_INPUT` boundary reset and cost **$0.3896** (`115.1k` fresh), whereas `/clear`ing first cost **$0.0638** (`15.0k` fresh) — **-83.6% cost** with identical answer quality.
   - **Worker conservative self-reset**: Once a PR is merged / task closed, handoff receipt sent, and zero blockers remain → `/clear` before taking the next task.
   - **Lead / orchestrator fallback**: Before assigning a new task to a worker idle `>= 10 min` with `>= 100k` context, instruct `/clear` first.
+  - **Metric trap warning**: Do not optimize for raw `cache_hit %` alone! Carrying a bloated 110k session had a higher `cache_hit %` (`65.7%` vs `51.5%`) yet cost **6.1x more USD**. Optimize for **total fresh tokens & USD per completed task**.
 
 ---
 
