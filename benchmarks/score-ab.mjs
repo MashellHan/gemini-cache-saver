@@ -143,11 +143,56 @@ export function compareAB(a, b) {
   };
 }
 
+export function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((x, y) => x - y);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : Number(((sorted[mid - 1] + sorted[mid]) / 2).toFixed(4));
+}
+
+export function summarizeRounds(pairs) {
+  const mean = (arr) => Number((arr.reduce((s, v) => s + v, 0) / arr.length).toFixed(4));
+  const aCosts = pairs.map((p) => p.a.estCostUsd);
+  const bCosts = pairs.map((p) => p.b.estCostUsd);
+  const aFresh = pairs.map((p) => p.a.fresh);
+  const bFresh = pairs.map((p) => p.b.fresh);
+  const aHits = pairs.map((p) => p.a.hitRatePct);
+  const bHits = pairs.map((p) => p.b.hitRatePct);
+  const aTurns = pairs.map((p) => p.a.turns);
+  const bTurns = pairs.map((p) => p.b.turns);
+  const costMedA = median(aCosts);
+  const costMedB = median(bCosts);
+  const costMeanA = mean(aCosts);
+  const costMeanB = mean(bCosts);
+  return {
+    rounds: pairs.length,
+    winsB: pairs.filter((p) => p.b.estCostUsd < p.a.estCostUsd).length,
+    median: {
+      costA: costMedA,
+      costB: costMedB,
+      costDeltaPct: costMedA > 0 ? Number((((costMedB - costMedA) / costMedA) * 100).toFixed(1)) : 0,
+      freshA: Math.round(median(aFresh)),
+      freshB: Math.round(median(bFresh)),
+      hitA: Number(median(aHits).toFixed(2)),
+      hitB: Number(median(bHits).toFixed(2)),
+      turnsA: median(aTurns),
+      turnsB: median(bTurns),
+    },
+    mean: {
+      costA: costMeanA,
+      costB: costMeanB,
+      costDeltaPct: costMeanA > 0 ? Number((((costMeanB - costMeanA) / costMeanA) * 100).toFixed(1)) : 0,
+      hitA: Number(mean(aHits).toFixed(2)),
+      hitB: Number(mean(bHits).toFixed(2)),
+    },
+  };
+}
+
 function main() {
   const args = process.argv.slice(2);
   let caseId = "custom";
-  let aArg = "";
-  let bArg = "";
+  const aArgs = [];
+  const bArgs = [];
   let afterMarker = null;
   let model = "gemini-4-neon";
   let maxTurnsA = Infinity;
@@ -156,8 +201,8 @@ function main() {
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--case" && args[i + 1]) caseId = args[++i];
-    else if (args[i] === "--a" && args[i + 1]) aArg = args[++i];
-    else if (args[i] === "--b" && args[i + 1]) bArg = args[++i];
+    else if (args[i] === "--a" && args[i + 1]) aArgs.push(args[++i]);
+    else if (args[i] === "--b" && args[i + 1]) bArgs.push(args[++i]);
     else if (args[i] === "--after" && args[i + 1]) afterMarker = args[++i];
     else if (args[i] === "--model" && args[i + 1]) model = args[++i];
     else if (args[i] === "--max-turns-a" && args[i + 1]) maxTurnsA = Number(args[++i]) || Infinity;
@@ -165,27 +210,38 @@ function main() {
     else if (args[i] === "--json") asJson = true;
   }
 
-  if (!aArg || !bArg) {
-    console.error("Usage: node benchmarks/score-ab.mjs --case <id> --a <convId|path> --b <convId|path> [--after <marker>] [--model gemini-4-neon] [--json]");
+  if (aArgs.length === 0 || aArgs.length !== bArgs.length) {
+    console.error("Usage: node benchmarks/score-ab.mjs --case <id> --a <convId|path> --b <convId|path> [--a ... --b ...] [--after <marker>] [--model gemini-4-neon] [--json]");
     process.exit(1);
   }
 
-  const aLines = readFileSync(resolveTranscriptPath(aArg), "utf8").split("\n");
-  const bLines = readFileSync(resolveTranscriptPath(bArg), "utf8").split("\n");
-  const a = scoreTranscriptLines(aLines, { afterMarker, maxTurns: maxTurnsA, model });
-  const b = scoreTranscriptLines(bLines, { afterMarker, maxTurns: maxTurnsB, model });
-  const diff = compareAB(a, b);
+  const pairs = aArgs.map((aArg, idx) => {
+    const aLines = readFileSync(resolveTranscriptPath(aArg), "utf8").split("\n");
+    const bLines = readFileSync(resolveTranscriptPath(bArgs[idx]), "utf8").split("\n");
+    const a = scoreTranscriptLines(aLines, { afterMarker, maxTurns: maxTurnsA, model });
+    const b = scoreTranscriptLines(bLines, { afterMarker, maxTurns: maxTurnsB, model });
+    return { round: idx + 1, a, b, diff: compareAB(a, b) };
+  });
+  const summary = pairs.length > 1 ? summarizeRounds(pairs) : null;
 
   if (asJson) {
-    console.log(JSON.stringify({ caseId, model, afterMarker, a, b, diff }, null, 2));
+    console.log(JSON.stringify({ caseId, model, afterMarker, pairs, summary }, null, 2));
     return;
   }
 
   const k = (n) => `${(n / 1000).toFixed(1)}k`;
-  console.log(`\n=== Fair A/B Score: ${caseId} (${model}) ===`);
-  console.log(`Control A:   turns=${a.turns} tools=${a.toolCalls} maxCtx=${k(a.maxCtx)} fresh=${k(a.fresh)} cache=${k(a.cache)} hit=${a.hitRatePct}% tailTax=${a.tailTaxTurns}(${a.tailTaxRatePct}%) drops=${a.replicaDrops} cost=$${a.estCostUsd}`);
-  console.log(`Treatment B: turns=${b.turns} tools=${b.toolCalls} maxCtx=${k(b.maxCtx)} fresh=${k(b.fresh)} cache=${k(b.cache)} hit=${b.hitRatePct}% tailTax=${b.tailTaxTurns}(${b.tailTaxRatePct}%) drops=${b.replicaDrops} cost=$${b.estCostUsd}`);
-  console.log(`Delta (B vs A): cost=${diff.costDeltaPct}% | fresh=${diff.freshDeltaPct}% | turns=${diff.turnsDeltaPct}% | maxCtx=${diff.maxCtxDeltaPct}% | hit=${diff.hitRateDeltaPts >= 0 ? "+" : ""}${diff.hitRateDeltaPts}pt | tailTax=${diff.tailTaxDeltaPts >= 0 ? "+" : ""}${diff.tailTaxDeltaPts}pt`);
+  console.log(`\n=== Fair A/B Score: ${caseId} (${model}, ${pairs.length} round${pairs.length > 1 ? "s" : ""}) ===`);
+  for (const { round, a, b, diff } of pairs) {
+    if (pairs.length > 1) console.log(`\n-- Round ${round} --`);
+    console.log(`Control A:   turns=${a.turns} tools=${a.toolCalls} maxCtx=${k(a.maxCtx)} fresh=${k(a.fresh)} cache=${k(a.cache)} hit=${a.hitRatePct}% tailTax=${a.tailTaxTurns}(${a.tailTaxRatePct}%) drops=${a.replicaDrops} cost=$${a.estCostUsd}`);
+    console.log(`Treatment B: turns=${b.turns} tools=${b.toolCalls} maxCtx=${k(b.maxCtx)} fresh=${k(b.fresh)} cache=${k(b.cache)} hit=${b.hitRatePct}% tailTax=${b.tailTaxTurns}(${b.tailTaxRatePct}%) drops=${b.replicaDrops} cost=$${b.estCostUsd}`);
+    console.log(`Delta (B vs A): cost=${diff.costDeltaPct}% | fresh=${diff.freshDeltaPct}% | turns=${diff.turnsDeltaPct}% | maxCtx=${diff.maxCtxDeltaPct}% | hit=${diff.hitRateDeltaPts >= 0 ? "+" : ""}${diff.hitRateDeltaPts}pt | tailTax=${diff.tailTaxDeltaPts >= 0 ? "+" : ""}${diff.tailTaxDeltaPts}pt`);
+  }
+  if (summary) {
+    console.log(`\n-- Multi-Round Summary (${summary.rounds} rounds, B won ${summary.winsB}/${summary.rounds} on cost) --`);
+    console.log(`Median: cost A=$${summary.median.costA} vs B=$${summary.median.costB} (${summary.median.costDeltaPct}%) | hit A=${summary.median.hitA}% vs B=${summary.median.hitB}% | fresh A=${k(summary.median.freshA)} vs B=${k(summary.median.freshB)}`);
+    console.log(`Mean:   cost A=$${summary.mean.costA} vs B=$${summary.mean.costB} (${summary.mean.costDeltaPct}%) | hit A=${summary.mean.hitA}% vs B=${summary.mean.hitB}%`);
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

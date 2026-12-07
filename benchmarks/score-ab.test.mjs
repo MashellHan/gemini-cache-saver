@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareAB, scoreTranscriptLines } from "./score-ab.mjs";
+import { compareAB, median, scoreTranscriptLines, summarizeRounds } from "./score-ab.mjs";
+
+test("median and summarizeRounds aggregate multi-round A/B pairs", () => {
+  assert.equal(median([3, 1, 2]), 2);
+  assert.equal(median([4, 1, 2, 3]), 2.5);
+  const summary = summarizeRounds([
+    { a: { estCostUsd: 0.72, fresh: 205000, hitRatePct: 65.5, turns: 3 }, b: { estCostUsd: 0.77, fresh: 207000, hitRatePct: 79.0, turns: 5 } },
+    { a: { estCostUsd: 0.76, fresh: 208000, hitRatePct: 74.1, turns: 4 }, b: { estCostUsd: 0.75, fresh: 206000, hitRatePct: 74.2, turns: 4 } },
+    { a: { estCostUsd: 0.72, fresh: 205000, hitRatePct: 65.6, turns: 3 }, b: { estCostUsd: 0.70, fresh: 200000, hitRatePct: 74.3, turns: 3 } },
+  ]);
+  assert.equal(summary.rounds, 3);
+  assert.equal(summary.winsB, 2);
+  assert.equal(summary.median.costA, 0.72);
+  assert.equal(summary.median.costB, 0.75);
+});
 
 test("scoreTranscriptLines and compareAB compute exact cost, hit rate, tail-tax, and drops", () => {
   const mk = (ts, inp, cac, out = 200, tools = 1) =>

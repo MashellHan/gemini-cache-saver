@@ -72,6 +72,26 @@ To test how the skill performs across small-to-huge contexts under identical con
    - At `397k`, one audit cost **$4.21** (Treatment B) vs **$1.31** at `69k` — **3.2x more expensive** for the exact same 6-bullet answer, purely because every replica drift scales linearly with carried context!
    - A prompt-only skill saves **~10%–23%** inside an active session via precision batching + fewer turns, while **clearing stale context at task boundaries (`/clear`) saves 70%–84%** by keeping replica-drift blast radius small.
 
+## 6. 3-Round Fair A/B Test at 150k–200k Sweet Spot (`C3a-150k-200k`, 1 Pair at a Time)
+
+Pre-loaded 12 real files (~185k tokens) into Control A (pure, `mentionsSkill = false` verified across all 3 rounds) and Treatment B (`v0.6` non-invasive tweaks), running **1 pair at a time** (no 8-way parallel TPU contention) for 3 rounds on `gemini-4-neon-medium`:
+
+| Round | Group | Turns | Tools | Max Ctx | Fresh | Cached | Cache Hit % | Tail-Tax Turns | Drops | Est. Cost |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| R1 | Control A | 3 | 6 | 207.3k | 205.8k | 391.5k | 65.54% | 0 | 1 | **$0.7246** |
+| R1 | Treatment B | 5 | 8 | 205.8k | 207.9k | 783.2k | **79.03%** | 0 | 1 | $0.7735 (+6.7%) |
+| R2 | Control A | 4 | 7 | 207.4k | 208.0k | 595.0k | 74.10% | 1 (33.3%) | 1 | $0.7648 |
+| R2 | Treatment B | 4 | 7 | 208.9k | **207.4k** | 596.8k | **74.21%** | **0 (0%)** | 1 | **$0.7647** (0.0%) |
+| R3 | Control A | 3 | 6 | 207.1k | 205.7k | 391.5k | 65.56% | 0 | 1 | **$0.7226** |
+| R3 | Treatment B | 4 | 7 | 206.3k | **204.8k** | 592.0k | **74.30%** | 0 | 1 | $0.7335 (+1.5%) |
+| **3-Round Median** | **A vs B** | **3 vs 4** | — | ~207k | **205.8k vs 207.4k** | — | **65.56% vs 74.30% (+8.74pt)** | — | 1 vs 1 | **$0.7246 vs $0.7647 (+5.5%)** |
+| **3-Round Mean** | **A vs B** | — | — | ~207k | — | — | **68.40% vs 75.85% (+7.45pt)** | — | 1 vs 1 | **$0.7373 vs $0.7572 (+2.7%)** |
+
+- **Honest engineering finding**:
+  1. When exact file paths are **already given in the prompt** and the task only takes 3–4 turns, Control A already reads them in parallel; Treatment B's `v0.6` wording ("use a quick grep first") caused 1 extra turn in R1 & R3, which raised raw `Cache Hit %` (`+7.45pt` mean) while costing `$0.02` more in cached-read fees (`200k × $0.15/M = $0.03/turn`).
+  2. This directly prompted the `v0.7` Tweak 1 refinement: **when paths are already known, read them directly in parallel — never add an extra discovery grep turn**.
+  3. On **both** A and B, 90%+ of the cost (`~185k` fresh) came from the single `USER_INPUT` boundary drop at `t1` — reconfirming that **task-boundary `/clear` (`C4`, -83.6%)** and **fewer turns on open-ended tasks (`C2`, -10.8% / `C3`, -23.3%)** are where real savings live.
+
 ## 3. Root-Cause Breakdown (`gemini-4-neon`, `<120s` Drops)
 
 - After `USER_INPUT`: **43.5%** drop rate (`701 / 1,612` turns, `187.0M` fresh)
