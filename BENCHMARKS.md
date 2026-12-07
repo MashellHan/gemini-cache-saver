@@ -48,6 +48,30 @@ Two real-world scenarios with **identical task prompts** (no artificial sequenti
 
 - **Key proof**: Reusing a finished 110k session triggered a `USER_INPUT` boundary cache miss (`t1: 109.9k fresh, 0.0k cached`), paying **$0.3896** even though its raw cache hit % (`65.68%`) looked higher than the cleared session (`51.45%`). Clearing at task boundaries saved **83.6% of total cost** with identical 3-bullet output quality.
 
+## 5. Multi-Tier Fair A/B Matrix Across 67k / 123k / 230k / 395k Contexts (8 Parallel Subagents, `gemini-4-neon-medium`)
+
+To test how the skill performs across small-to-huge contexts under identical conditions, we pre-loaded 4 exact codebase tiers (`67k`, `123k`, `230k`, `395k`) into paired Control A (No Skill) and Treatment B (`v0.4` Skill) subagents, then sent the **exact same 3-part codebase audit prompt** to all 8 agents simultaneously.
+
+| Context Tier (Start → End) | Group | Turns | Tool Calls | Fresh Input | Cached Input | Cache Hit % | Est. Cost (USD) | Cost vs Control A |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **~67k → 105k** | Control A (No Skill) | 11 | 24 | 430.6k | 552.0k | 56.18% | $1.4613 | baseline |
+| **~69k → 101k** | **Treatment B (Skill)** | **9** | **17** | **400.5k** | 351.2k | 46.72% | **$1.3144** | **-10.1%** |
+| **~123k → 166k** | Control A (No Skill) | 11 | 25 | 647.5k | 941.8k | 59.26% | $2.1480 | baseline |
+| **~126k → 157k** | **Treatment B (Skill)** | **9** | **19** | **616.4k** | 633.0k | 50.66% | **$2.0089** | **-6.5%** |
+| **~230k → 273k** | Control A (No Skill) | 12 | 27 | 1,011.2k | 1,996.3k | 66.38% | $3.3968 | baseline |
+| **~232k → 261k** | **Treatment B (Skill)** | **11** | **26** | **991.0k** | 1,703.5k | 63.22% | **$3.3027** | **-2.8%** |
+| **~395k → 424k** | Control A (No Skill) | 12 | 26 | 1,643.8k | 3,265.2k | 66.51% | $5.4916 | baseline |
+| **~397k → 423k** | **Treatment B (Skill)** | **10** | **16** | **1,241.6k** | 2,833.9k | **69.54%** | **$4.2141** | **-23.3%** |
+| **ALL 4 TIERS TOTAL** | Control A (No Skill) | 46 | 102 | 3,733.1k | 6,755.3k | 64.41% | $12.4977 | baseline |
+| **ALL 4 TIERS TOTAL** | **Treatment B (Skill)** | **39 (-15.2%)** | **78 (-23.5%)** | **3,249.5k (-13.0%)** | 5,521.6k | 62.95% | **$10.8401** | **-13.3%** |
+
+### Three Honest Takeaways From the 4-Tier Matrix
+1. **Treatment B won on cost in 4 out of 4 tiers** (`-10.1%`, `-6.5%`, `-2.8%`, `-23.3%`, overall **-13.3%**, **-15.2% turns**, **-23.5% tool calls**) with identical 6-bullet citation quality.
+2. **Why raw `Cache Hit %` dropped to 47%–70% for BOTH groups under 8-way parallel load**: Running 8 heavy Neon subagents simultaneously caused **multiple TPU replica drifts (`cache_read = 0`) on turns t1–t6 in every single session** (e.g., at 395k, Control A hit `0.0%` four times; Treatment B hit `0.0%` three times — each single drift at 395k costs `$1.19`!). Once warm on the same replica, both groups hit **`96.5%` (67k) → `98.2%` (126k) → `99.0%` (230k) → `99.4%` (397k)**.
+3. **Why `Cache Hit %` alone is misleading & why `/clear` is still the biggest lever**:
+   - At `397k`, one audit cost **$4.21** (Treatment B) vs **$1.31** at `69k` — **3.2x more expensive** for the exact same 6-bullet answer, purely because every replica drift scales linearly with carried context!
+   - A prompt-only skill saves **~10%–23%** inside an active session via precision batching + fewer turns, while **clearing stale context at task boundaries (`/clear`) saves 70%–84%** by keeping replica-drift blast radius small.
+
 ## 3. Root-Cause Breakdown (`gemini-4-neon`, `<120s` Drops)
 
 - After `USER_INPUT`: **43.5%** drop rate (`701 / 1,612` turns, `187.0M` fresh)
