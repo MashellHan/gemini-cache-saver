@@ -81,7 +81,7 @@
         "Covers Zod schema & semantic validation",
         "Covers monotonic updatedAt anti-downgrade & bundled fallback"
       ]
-    }
+    },
     {
       "id": "C5-multi-part-burst",
       "name": "30k–100k Multi-Part Investigation (USER_INPUT Boundary vs. Continuous Burst)",
