@@ -108,6 +108,10 @@ export function scoreTranscriptLines(lines, options = {}) {
 
   const totalIn = fresh + cache;
   const hitRatePct = totalIn > 0 ? Number(((cache / totalIn) * 100).toFixed(2)) : 0;
+  const warmSteps = steps.slice(1);
+  const warmFresh = warmSteps.reduce((s, x) => s + x.fresh, 0);
+  const warmCache = warmSteps.reduce((s, x) => s + x.cache, 0);
+  const warmHitRatePct = warmFresh + warmCache > 0 ? Number(((warmCache / (warmFresh + warmCache)) * 100).toFixed(2)) : 0;
   const tailTaxRatePct = turns > 1 ? Number(((tailTaxTurns / (turns - 1)) * 100).toFixed(1)) : 0;
   const estCostUsd = Number(((fresh * rate.fresh + cache * rate.cached + output * rate.output) / 1e6).toFixed(4));
   const wallSec = firstTs !== null && lastTs !== null ? Number(((lastTs - firstTs) / 1000).toFixed(1)) : 0;
@@ -122,6 +126,7 @@ export function scoreTranscriptLines(lines, options = {}) {
     cache,
     output,
     hitRatePct,
+    warmHitRatePct,
     tailTaxTurns,
     tailTaxRatePct,
     replicaDrops,
@@ -139,6 +144,7 @@ export function compareAB(a, b) {
     maxCtxDeltaPct: deltaPct(a.maxCtx, b.maxCtx),
     costDeltaPct: deltaPct(a.estCostUsd, b.estCostUsd),
     hitRateDeltaPts: Number((b.hitRatePct - a.hitRatePct).toFixed(2)),
+    warmHitRateDeltaPts: Number(((b.warmHitRatePct ?? 0) - (a.warmHitRatePct ?? 0)).toFixed(2)),
     tailTaxDeltaPts: Number((b.tailTaxRatePct - a.tailTaxRatePct).toFixed(1)),
   };
 }
@@ -158,6 +164,8 @@ export function summarizeRounds(pairs) {
   const bFresh = pairs.map((p) => p.b.fresh);
   const aHits = pairs.map((p) => p.a.hitRatePct);
   const bHits = pairs.map((p) => p.b.hitRatePct);
+  const aWarmHits = pairs.map((p) => p.a.warmHitRatePct ?? 0);
+  const bWarmHits = pairs.map((p) => p.b.warmHitRatePct ?? 0);
   const aTurns = pairs.map((p) => p.a.turns);
   const bTurns = pairs.map((p) => p.b.turns);
   const costMedA = median(aCosts);
@@ -175,6 +183,8 @@ export function summarizeRounds(pairs) {
       freshB: Math.round(median(bFresh)),
       hitA: Number(median(aHits).toFixed(2)),
       hitB: Number(median(bHits).toFixed(2)),
+      warmHitA: Number(median(aWarmHits).toFixed(2)),
+      warmHitB: Number(median(bWarmHits).toFixed(2)),
       turnsA: median(aTurns),
       turnsB: median(bTurns),
     },
@@ -184,6 +194,8 @@ export function summarizeRounds(pairs) {
       costDeltaPct: costMeanA > 0 ? Number((((costMeanB - costMeanA) / costMeanA) * 100).toFixed(1)) : 0,
       hitA: Number(mean(aHits).toFixed(2)),
       hitB: Number(mean(bHits).toFixed(2)),
+      warmHitA: Number(mean(aWarmHits).toFixed(2)),
+      warmHitB: Number(mean(bWarmHits).toFixed(2)),
     },
   };
 }
@@ -233,14 +245,14 @@ function main() {
   console.log(`\n=== Fair A/B Score: ${caseId} (${model}, ${pairs.length} round${pairs.length > 1 ? "s" : ""}) ===`);
   for (const { round, a, b, diff } of pairs) {
     if (pairs.length > 1) console.log(`\n-- Round ${round} --`);
-    console.log(`Control A:   turns=${a.turns} tools=${a.toolCalls} maxCtx=${k(a.maxCtx)} fresh=${k(a.fresh)} cache=${k(a.cache)} hit=${a.hitRatePct}% tailTax=${a.tailTaxTurns}(${a.tailTaxRatePct}%) drops=${a.replicaDrops} cost=$${a.estCostUsd}`);
-    console.log(`Treatment B: turns=${b.turns} tools=${b.toolCalls} maxCtx=${k(b.maxCtx)} fresh=${k(b.fresh)} cache=${k(b.cache)} hit=${b.hitRatePct}% tailTax=${b.tailTaxTurns}(${b.tailTaxRatePct}%) drops=${b.replicaDrops} cost=$${b.estCostUsd}`);
-    console.log(`Delta (B vs A): cost=${diff.costDeltaPct}% | fresh=${diff.freshDeltaPct}% | turns=${diff.turnsDeltaPct}% | maxCtx=${diff.maxCtxDeltaPct}% | hit=${diff.hitRateDeltaPts >= 0 ? "+" : ""}${diff.hitRateDeltaPts}pt | tailTax=${diff.tailTaxDeltaPts >= 0 ? "+" : ""}${diff.tailTaxDeltaPts}pt`);
+    console.log(`Control A:   turns=${a.turns} tools=${a.toolCalls} maxCtx=${k(a.maxCtx)} fresh=${k(a.fresh)} cache=${k(a.cache)} hit=${a.hitRatePct}% warmHit=${a.warmHitRatePct}% tailTax=${a.tailTaxTurns}(${a.tailTaxRatePct}%) drops=${a.replicaDrops} cost=$${a.estCostUsd}`);
+    console.log(`Treatment B: turns=${b.turns} tools=${b.toolCalls} maxCtx=${k(b.maxCtx)} fresh=${k(b.fresh)} cache=${k(b.cache)} hit=${b.hitRatePct}% warmHit=${b.warmHitRatePct}% tailTax=${b.tailTaxTurns}(${b.tailTaxRatePct}%) drops=${b.replicaDrops} cost=$${b.estCostUsd}`);
+    console.log(`Delta (B vs A): cost=${diff.costDeltaPct}% | fresh=${diff.freshDeltaPct}% | turns=${diff.turnsDeltaPct}% | maxCtx=${diff.maxCtxDeltaPct}% | hit=${diff.hitRateDeltaPts >= 0 ? "+" : ""}${diff.hitRateDeltaPts}pt | warmHit=${diff.warmHitRateDeltaPts >= 0 ? "+" : ""}${diff.warmHitRateDeltaPts}pt | tailTax=${diff.tailTaxDeltaPts >= 0 ? "+" : ""}${diff.tailTaxDeltaPts}pt`);
   }
   if (summary) {
     console.log(`\n-- Multi-Round Summary (${summary.rounds} rounds, B won ${summary.winsB}/${summary.rounds} on cost) --`);
-    console.log(`Median: cost A=$${summary.median.costA} vs B=$${summary.median.costB} (${summary.median.costDeltaPct}%) | hit A=${summary.median.hitA}% vs B=${summary.median.hitB}% | fresh A=${k(summary.median.freshA)} vs B=${k(summary.median.freshB)}`);
-    console.log(`Mean:   cost A=$${summary.mean.costA} vs B=$${summary.mean.costB} (${summary.mean.costDeltaPct}%) | hit A=${summary.mean.hitA}% vs B=${summary.mean.hitB}%`);
+    console.log(`Median: cost A=$${summary.median.costA} vs B=$${summary.median.costB} (${summary.median.costDeltaPct}%) | hit A=${summary.median.hitA}% vs B=${summary.median.hitB}% | warmHit A=${summary.median.warmHitA}% vs B=${summary.median.warmHitB}% | fresh A=${k(summary.median.freshA)} vs B=${k(summary.median.freshB)}`);
+    console.log(`Mean:   cost A=$${summary.mean.costA} vs B=$${summary.mean.costB} (${summary.mean.costDeltaPct}%) | hit A=${summary.mean.hitA}% vs B=${summary.mean.hitB}% | warmHit A=${summary.mean.warmHitA}% vs B=${summary.mean.warmHitB}%`);
   }
 }
 

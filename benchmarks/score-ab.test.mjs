@@ -52,6 +52,9 @@ test("scoreTranscriptLines and compareAB compute exact cost, hit rate, tail-tax,
   assert.equal(b.turns, 2);
   assert.equal(b.tailTaxTurns, 0);
   assert.equal(b.replicaDrops, 0);
+  assert.ok(a.warmHitRatePct < 55);
+  assert.ok(b.warmHitRatePct > 90);
+  assert.ok(diff.warmHitRateDeltaPts > 35);
   assert.ok(diff.costDeltaPct < -70);
   assert.ok(diff.hitRateDeltaPts > 20);
 });

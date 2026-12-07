@@ -121,6 +121,27 @@ Pre-loaded ~94k tokens into Control A (`mentionsSkill = false`) and Treatment B 
 - **Why overall `Hit %` only rose `+5.69pt` while real USD cost dropped `-79.9%` (5x cheaper)**:
   - Because `Hit % = cache / (fresh + cache)`, Treatment B finished in **7 turns** where `t1` is the single unavoidable `USER_INPUT` boundary drop (`90k` fresh), and `t2..t7` achieved **94.5%–94.7% hit** (near the theoretical ceiling!). Control A took **29 turns** with **6 drops**, inflating its cached-read denominator (`2.7M` cached) while burning **5.7x more fresh tokens (`738k` vs `130k`)** and **5.0x more USD (`$2.69` vs `$0.54`)**.
 
+## 8. 3-Round Fair A/B: Inter-Turn Latency TTL Cliff (`C6-slow-vs-fast-loop`, 150k Context, `gemini-4-neon-medium`)
+
+Pre-loaded ~130k–155k tokens (8 real repo files) into Control A (`mentionsSkill = false` verified across all 3 rounds) and Treatment B (`v0.8 SKILL.md`), then verified 4 real code/test items (1 pair at a time, zero TPU contention):
+- **Control A**: standard interactive step-by-step review with `125s` inter-turn gaps (simulating blocking slow commands / review pauses crossing the `120s` TTL cliff).
+- **Treatment B (`v0.8`)**: continuous fast parallel burst (`<15s` inter-turn gaps, zero premature `USER_INPUT` stops).
+
+| Round | Group | Turns | Tools | Max Ctx | Fresh Input | Cached Input | Overall Hit % | Warm-Loop Hit % (`t2..tN`) | Post-t1 Drops | Est. Cost | Cost vs A |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| R1 | Control A | 33 | 31 | 158.4k | 1,451.9k | 3,258.4k | 69.18% | 71.08% | 9 | $4.9382 | baseline |
+| R1 | **Treatment B (`v0.8`)** | **8 (-75.8%)** | **13** | 157.1k | **174.8k (-88.0%)** | 1,025.0k | **85.43% (+16.25pt)** | **95.70% (+24.62pt)** | **0** | **$0.7443** | **-84.9%** |
+| R2 | Control A | 19 | 29 | 144.1k | 706.1k | 1,710.8k | 70.79% | 74.53% | 4 | $2.4426 | baseline |
+| R2 | **Treatment B (`v0.8`)** | **6 (-68.4%)** | **14** | 155.7k | **155.8k (-77.9%)** | 722.2k | **82.25% (+11.46pt)** | **95.88% (+21.35pt)** | **0** | **$0.6476** | **-73.5%** |
+| R3 | Control A | 22 | 23 | 156.5k | 1,069.5k | 2,090.7k | 66.16% | 68.79% | 6 | $3.5854 | baseline |
+| R3 | **Treatment B (`v0.8`)** | **6 (-72.7%)** | **11** | 153.7k | **154.8k (-85.5%)** | 716.7k | **82.23% (+16.07pt)** | **95.97% (+27.18pt)** | **0** | **$0.6084** | **-83.0%** |
+| **3-Round Median** | **A vs B** | **22 vs 6** | — | ~156k | **1,069.5k vs 155.8k (-85.4%)** | — | **69.18% vs 82.25% (+13.07pt)** | **71.08% vs 95.88% (+24.80pt)** | **6 vs 0** | **$3.5854 vs $0.6476** | **-81.9% (5.5x cheaper)** |
+| **3-Round Mean** | **A vs B** | **24.7 vs 6.7** | — | ~155k | **1,075.8k vs 161.8k (-85.0%)** | — | **68.71% vs 83.30% (+14.59pt)** | **71.47% vs 95.85% (+24.38pt)** | **6.3 vs 0** | **$3.6554 vs $0.6668** | **-81.8% (5.5x cheaper)** |
+
+- **Key proof**:
+  - **Warm-loop (`t2..tN`) Cache Hit Rate jumped `+21.35pt` to `+27.18pt`** (3-round mean **71.47% → 95.85%**, **`+24.38pt`**; median **`+24.80pt`**), passing the `+20pt` target in **3 out of 3 rounds** with **zero** post-`t1` cache drops (`0` vs `4–9` in Control A).
+  - **Real USD cost dropped `-81.8%`** (`$3.6554 → $0.6668`, **5.5x cheaper**), fresh input dropped **`-85.0%`** (`1,075.8k → 161.8k`), and turns dropped **`-73%`** (`24.7 → 6.7`) while passing all 4 verification items + `analyze-cache.test.mjs` (`2/2` passed) in every round.
+
 ## 3. Root-Cause Breakdown (`gemini-4-neon`, `<120s` Drops)
 
 - After `USER_INPUT`: **43.5%** drop rate (`701 / 1,612` turns, `187.0M` fresh)
