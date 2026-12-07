@@ -82,5 +82,33 @@
         "Covers monotonic updatedAt anti-downgrade & bundled fallback"
       ]
     }
+    {
+      "id": "C5-multi-part-burst",
+      "name": "30k–100k Multi-Part Investigation (USER_INPUT Boundary vs. Continuous Burst)",
+      "targetMechanism": "USER_INPUT boundary drop (43.9% drop vs 2.7% in continuous loop) + 2,050 tail-tax avoidance",
+      "contextTier": "30k-100k",
+      "rounds": 3,
+      "precondition": "Control A asks for confirmation / pauses between stages (simulating fragmented USER_INPUT turns) or executes tiny sequential micro-steps; Treatment B loads SKILL.md and finishes all 4 parts in one continuous parallel tool burst without premature pauses.",
+      "prompt": "In `/Users/mengxionghan/workspace/OpenMausBot`, investigate all 4 items thoroughly and report exact file:line citations for each: (1) how `server/model-manifest/manifest.ts` validates and caches remote model pricing, (2) how `server/local-usage-pricing.ts` resolves model aliases and date-effective prices, (3) how `server/data/named-query.ts` compiles safe SQL filters and limits, and (4) how `server/mini-apps/http.ts` enforces owner-only vs bot route isolation. Note: all 4 parts are required for the final report.",
+      "qualityRubric": [
+        "All 4 areas answered with verified file:line citations",
+        "Zero fabricated paths or line numbers",
+        "Measures cache hit rate lift (target >= +20pt) and fresh-token/USD savings"
+      ]
+    },
+    {
+      "id": "C6-slow-vs-fast-loop",
+      "name": "150k–200k Hot Loop With Slow Command Hazard (Inter-Turn Latency TTL Cliff)",
+      "targetMechanism": "Inter-turn latency decay (<15s = 94.5% hit vs 120-300s = 65.7% hit)",
+      "contextTier": "150k-200k",
+      "rounds": 3,
+      "precondition": "Pre-load ~160k tokens into context. Both agents must inspect 4 specific files and run targeted checks. Control A runs slow blocking commands / waits between turns (>90s gap); Treatment B follows Tweak 1 (fast targeted checks <15s, async for slow work) to keep TPU KV cache hot.",
+      "prompt": "Using your pre-loaded repo context in `/Users/mengxionghan/workspace/OpenMausBot`: verify (1) the MiniAppAutoUpdater check interval and failure backoff, (2) named-query decimal/date validation, (3) local-usage cost coverage states, and (4) run the single focused unit test for model-manifest validation. Return 4 concise bullets with file:line citations and test pass count.",
+      "qualityRubric": [
+        "All 4 items verified with exact file:line citations",
+        "Focused unit test actually executed and pass count reported",
+        "Measures cache hit rate lift (target >= +20pt) and USD savings"
+      ]
+    }
   ]
 }

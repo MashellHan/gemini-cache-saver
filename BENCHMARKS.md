@@ -92,6 +92,35 @@ Pre-loaded 12 real files (~185k tokens) into Control A (pure, `mentionsSkill = f
   2. This directly prompted the `v0.7` Tweak 1 refinement: **when paths are already known, read them directly in parallel — never add an extra discovery grep turn**.
   3. On **both** A and B, 90%+ of the cost (`~185k` fresh) came from the single `USER_INPUT` boundary drop at `t1` — reconfirming that **task-boundary `/clear` (`C4`, -83.6%)** and **fewer turns on open-ended tasks (`C2`, -10.8% / `C3`, -23.3%)** are where real savings live.
 
+## 7. v0.8 Inter-Turn Latency Cliff & Continuous-Burst A/B (`C5-open5-100k`, 2 Rounds, `gemini-4-neon-medium`)
+
+### 7.1 7-Day Production Telemetry Discovery (50,000+ Tool-Loop Turns)
+Mining all local `transcript.jsonl` files from the last 7 days revealed the **two largest controllable cache-hit cliffs** on Gemini 4:
+
+| Trigger / Inter-Turn Gap | Production Turns | Aggregate Cache Hit % | Drop Rate (`cache < 50% prevCtx`) | Lift When Fixed |
+| --- | ---: | ---: | ---: | ---: |
+| Continuous tool loop `< 5s` | 1,990 | **95.4%** | **2.8%** | baseline (hot) |
+| Continuous tool loop `5–15s` | 13,678 | **94.1%** | **2.7%** | baseline (hot) |
+| Continuous tool loop `60–120s` | 4,549 | **86.6%** | 13.1% | `+7.5pt` |
+| Continuous tool loop `120–300s` | 1,876 | **65.7%** | **32.9%** | **`+28.4pt`–`+29.7pt`** |
+| Continuous tool loop `300s+` | 537 | **37.3%** | **59.2%** | **`+56.8pt`** |
+| Immediately after `USER_INPUT` (`5–15s`) | 733 | **58.3%** | **43.9%** | **`+35.8pt`** (vs continuous loop) |
+| Sliding-window stuck (`cache 5–15k`, 32 sessions) | 1,141 | **15%–20%** | ~100% | **`+70pt`+** (circuit-breaker `/clear`) |
+
+### 7.2 Fair 2-Round A/B: Fragmented Multi-Turn vs. Continuous Burst (`C5-open5-100k`, 100k → 134k Context)
+Pre-loaded ~94k tokens into Control A (`mentionsSkill = false`) and Treatment B (`v0.8 SKILL.md`), then audited 5 open-ended security/architecture areas:
+
+| Round | Group | Turns | Tools | Max Ctx | Fresh Input | Cached Input | Overall Hit % | Warm-Loop Hit % (`t2..tN`) | Tail-Tax Turns | Drops | Est. Cost |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| R1 | Control A | 31 | 31 | 134.1k | 865.0k | 2,799.1k | 76.39% | 78.3% | 14 (46.7%) | 7 | $3.0972 |
+| R1 | **Treatment B (`v0.8`)** | **7 (-77%)** | **15** | 130.7k | **128.2k (-85.2%)** | 684.9k | **84.23%** | **94.7%** | **1 (16.7%)** | **1** | **$0.5384 (-82.6%)** |
+| R2 | Control A | 27 | 27 | 136.3k | 611.7k | 2,555.2k | 80.68% | 83.0% | 13 (50.0%) | 5 | $2.2872 |
+| R2 | **Treatment B (`v0.8`)** | **7 (-74%)** | **23** | 133.8k | **131.0k (-78.6%)** | 698.6k | **84.21%** | **94.5%** | **1 (16.7%)** | **1** | **$0.5459 (-76.1%)** |
+| **2-Round Mean** | **A vs B** | **29 vs 7** | — | ~134k | **738.4k vs 129.6k (-82.4%)** | — | **78.53% vs 84.22% (+5.69pt)** | **80.7% vs 94.6% (+13.9pt)** | **48.4% vs 16.7%** | **6 vs 1** | **$2.6922 vs $0.5422 (-79.9%)** |
+
+- **Why overall `Hit %` only rose `+5.69pt` while real USD cost dropped `-79.9%` (5x cheaper)**:
+  - Because `Hit % = cache / (fresh + cache)`, Treatment B finished in **7 turns** where `t1` is the single unavoidable `USER_INPUT` boundary drop (`90k` fresh), and `t2..t7` achieved **94.5%–94.7% hit** (near the theoretical ceiling!). Control A took **29 turns** with **6 drops**, inflating its cached-read denominator (`2.7M` cached) while burning **5.7x more fresh tokens (`738k` vs `130k`)** and **5.0x more USD (`$2.69` vs `$0.54`)**.
+
 ## 3. Root-Cause Breakdown (`gemini-4-neon`, `<120s` Drops)
 
 - After `USER_INPUT`: **43.5%** drop rate (`701 / 1,612` turns, `187.0M` fresh)
