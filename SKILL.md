@@ -7,24 +7,20 @@ description: "Optimize prompt cache hit rate and reduce fresh-input token cost f
 
 Reduce fresh-input token burn on **Gemini 4 (Neon / Hydrogen)** and other **implicit prompt-caching** backends without sacrificing reasoning quality, thoroughness, or verification coverage.
 
-## What Actually Causes Low Cache Hit Rates on Gemini 4
+## Why Gemini 4 Behaves Differently (Routing & KV-Block Model)
 
-Controlled A/B benchmarks and 7-day production telemetry (32,140 turns on `gemini-4-neon`, 12,051 turns on `gemini-4-hydrogen`, corroborated by `antigravity-cli#2052`, `#2263`, `#1720`) reveal **what this skill can and cannot fix**:
+Unlike OpenAI Codex (`/responses` + sticky `prompt_cache_key` + 128-token KV blocks), Gemini 4 uses **best-effort load-balanced routing** (no sticky cache key) and a **~2,050-token trailing recomputation window**:
 
-1. **Inside a continuous hot tool loop, Gemini 4 already hits 96%–98.2% at ≥ 100k context** — paying only the fixed ~2,050-token tail recomputation tax per turn.
-2. **The #1 avoidable killer is `USER_INPUT` turn-boundary fragmentation**:
-   - In our 7-day telemetry, `<120s` turns immediately after a new `USER_INPUT` suffered a **43.5% cache-drop rate** (`187.0M` fresh tokens) vs only **6.8%** inside continuous tool loops.
-   - In our fair A/B benchmark (`9a0cdc1d` vs `b67e8741`), **every single new external message boundary** (`t4`, `t7`, `t11` in Group A; `t5`, `t8`, `t11` in Group B) reset cache to `0k` or `5.3k` (`0%–11%` hit), regardless of prompt text.
-3. **The #2 killer is idle TTL expiry + oversized context (>250k–450k)**:
-   - Idle gaps `>= 5–10 min` evict implicit cache (`23.6%` of fresh tokens).
-   - Sessions bloating past `400k–450k` trigger overlapping auto-compaction storms (`21.7%` of fresh tokens) and turn every random replica drift into a 400k fresh-input bill.
-4. **The #3 killer is sliding-window "stuck-at-10k" loops**:
-   - When a long session trims early history, every turn hits only the ~10k system prefix (`20.8%` overall hit rate across 759 turns in worst observed session).
-5. **What a prompt-only skill CANNOT fix**:
-   - Google's fixed ~2,050-token tail recomputation floor (caps `<30k` contexts at ~89%).
-   - Server-side replica drift (`cache_read = 0` mid-loop) when running without explicit cache keys.
+| Dimension | Codex (OpenAI `/responses`) | Gemini 4 (Neon / Hydrogen) | Practical Consequence |
+| --- | --- | --- | --- |
+| **Routing affinity** | Sticky router (`prompt_cache_key` hashes to same warm GPU node) | Best-effort load balancer (no sticky key; can drift to a cold TPU node) | Any drift drops cache to `0%` for that turn; cost of a drift scales linearly with context size (`100k` vs `400k` = 4x penalty). |
+| **KV block / tail floor** | 128-token granularity | ~2,050-token trailing window recomputed whenever new tokens `< 2,050` | Small incremental turns (`+300` tokens) pay `~2,350` fresh tokens regardless of client (`agy`, OpenCode, Pi). |
+| **Turn-boundary & TTL** | High stickiness across user turns | 43.5% drop rate on `<120s` turns after `USER_INPUT`; 5–10 min idle eviction | Fragmented user pings and carrying finished 100k+ sessions into new tasks burn massive fresh input. |
 
-> **Honest target**: Moving from unmanaged long-lived sessions (`83%–85%` hit) to disciplined session/turn lifecycle (`92%–96%` overall, `96%–98.2%` inside hot loops) cuts **30%–45% of total input cost**. Do not expect a prompt-only skill to eliminate server-side replica drift on its own.
+> **Honest target & verified A/B results**:
+> - **Single open-ended audit (Scenario 1)**: v0.3 Precision Batching beat Control A on **fresh input (-13.1%)**, **max context (-12.5%)**, **turns (-11.8%)**, and **total cost (-10.8%: `$0.5315` vs `$0.5957`)**, while reversing v0.2's over-reading regression (`$0.8329` → `$0.5315`, **-36.2%**).
+> - **Multi-task boundary (Scenario 2)**: Clearing before Task 2 cut cost from `$0.3896` to `$0.0638` (**-83.6%**) with identical answer quality.
+> - **What a prompt-only skill CANNOT fix**: Google's ~2,050-token tail floor and best-effort TPU replica drift. Always optimize for **total fresh tokens & USD per completed task**, not raw `cache_hit %` alone.
 
 ---
 
