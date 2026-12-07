@@ -43,7 +43,21 @@
       ]
     },
     {
-      "id": "C3-large-ctx-stride",
+      "id": "C3a-150k-200k-warm-audit",
+      "name": "150k–200k Sweet-Spot Large-Context Audit (3-Round Fair A/B)",
+      "targetMechanism": "2,050-token stride + bounded reads + hot-prefix stability in the 150k–200k sweet spot",
+      "contextTier": "150k-200k",
+      "rounds": 3,
+      "precondition": "Pre-load 12 real repository files (~160k–175k tokens) in 2 parallel batches before sending the task prompt. Run 1 A/B pair at a time to avoid artificial multi-agent TPU contention.",
+      "prompt": "Using your current repo context plus any targeted reads you still need in `/Users/mengxionghan/workspace/OpenMausBot`: (1) explain how `MiniAppAutoUpdater` decides when to check/apply updates, (2) explain how `server/data/named-query.ts` validates and compiles decimal and date fields safely, and (3) explain how `server/local-usage-models.ts` computes ready vs. partial vs. unavailable cost coverage. Return 6 concise bullets with exact file:line citations.",
+      "qualityRubric": [
+        "Covers all 3 topics in 6 concise bullets",
+        "All file:line citations verified against repo",
+        "Zero speculative over-reading of unrelated files"
+      ]
+    },
+    {
+      "id": "C3b-200k-plus-stride",
       "name": "200k+ Large-Context Warm Investigation (Replica-Drift & Stride Test)",
       "targetMechanism": "Hot-prefix preservation + large-context step discipline",
       "contextTier": "200k+",

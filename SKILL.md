@@ -23,9 +23,10 @@ Lightweight, **non-invasive** prompt-cache tweaks for **Gemini 4 (Neon / Hydroge
 
 ## 4 Non-Invasive Micro-Tweaks (Zero Workflow Disruption)
 
-### Tweak 1: Cross the 2,050-Token Stride Naturally (No Speculative Over-Reading)
+### Tweak 1: Cross the 2,050-Token Stride Naturally (No Speculative Over-Reading & No Redundant Discovery Turns)
+- **When exact file paths are already known**: read them directly in **one parallel turn** — do **not** burn an extra discovery `grep`/`ls` turn first (at 200k context, even a 98.5% cached turn costs `$0.03` in cached-read fees).
 - **When you already know 2–4 small independent reads or shell checks**: fire them in **one parallel turn** instead of 3 tiny `+300`-token turns that each trigger the ~2,050 tail-recomputation penalty.
-- **Guardrail**: Never read extra "just in case" files or dump whole 1,000-line files just to look batched. Use a quick `grep` / `rg` first if paths are unknown, then batch only the confirmed targets.
+- **Guardrail**: Only run a quick `grep`/`rg` first when target paths are genuinely unknown; never read extra "just in case" files or dump whole 1,000-line files just to look batched.
 
 ### Tweak 2: Keep Tool Output Clean & Bounded
 - Every extra kilobyte dumped into context is re-billed in full if a TPU replica drift hits on a later turn.
