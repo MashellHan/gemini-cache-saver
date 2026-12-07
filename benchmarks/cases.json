@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "description": "Reusable A/B benchmark suite for evaluating Gemini 4 prompt-cache skills without altering agent workflows.",
+  "scoring": {
+    "model": "gemini-4-neon",
+    "ratesPerMillionUsd": {
+      "freshInput": 3.0,
+      "cachedInput": 0.15,
+      "output": 15.0
+    },
+    "primaryMetrics": [
+      "estCostUsd",
+      "freshInputTokens",
+      "tailTaxTriggerRate",
+      "turns",
+      "outputQualityPass"
+    ]
+  },
+  "cases": [
+    {
+      "id": "C1-small-step-tail-tax",
+      "name": "20k–50k Multi-File Audit (Tail-Tax Threshold Test)",
+      "targetMechanism": "2,050-token tail recomputation threshold",
+      "contextTier": "20k-50k",
+      "prompt": "Audit the pricing and cost-estimation pipeline in this repo: locate the files that resolve model list prices, apply date-effective price changes, and compute billable USD from fresh/cached/output tokens. Return a 4-bullet summary with exact file:line citations and 1 edge case.",
+      "qualityRubric": [
+        "Cites price lookup & alias resolution with file:line",
+        "Cites date-effective price change logic with file:line",
+        "Cites billable USD formula with file:line",
+        "Identifies at least 1 concrete edge case"
+      ]
+    },
+    {
+      "id": "C2-medium-open-audit",
+      "name": "80k–120k Open-Ended 4-Area Audit (Precision vs. Over-Read Test)",
+      "targetMechanism": "Precision batching (zero speculative over-reading + >= 2,050 token stride)",
+      "contextTier": "80k-120k",
+      "prompt": "Audit how this repo implements: (1) Mini App HTTP owner vs. bot isolation, (2) named-query SQL compilation & safety guards, (3) local usage pricing lookup, and (4) desktop updater feed pinning & packaged server smoke verification. Discover the files yourself and return a structured report with exact file:line citations plus 3 concrete security/correctness edge cases.",
+      "qualityRubric": [
+        "Covers all 4 areas with verified file:line citations",
+        "Reports 3 concrete, reproducible security/correctness edge cases",
+        "Zero fabricated paths or line numbers"
+      ]
+    },
+    {
+      "id": "C3-large-ctx-stride",
+      "name": "200k+ Large-Context Warm Investigation (Replica-Drift & Stride Test)",
+      "targetMechanism": "Hot-prefix preservation + large-context step discipline",
+      "contextTier": "200k+",
+      "precondition": "Pre-load ~180k-220k of real repository files into context before sending the task prompt.",
+      "prompt": "Using the codebase context you have plus any targeted reads you still need: (1) list every place where owner-only auth is enforced on Mini App routes/registry, (2) explain how pagination cursors are HMAC-signed and verified, and (3) explain how remote model manifest downgrades are blocked. Return 6 concise bullets with exact file:line citations.",
+      "qualityRubric": [
+        "Covers all 3 questions in 6 concise bullets",
+        "All file:line citations match actual source",
+        "Does not re-read files already present in context"
+      ]
+    },
+    {
+      "id": "C4-task-boundary-reset",
+      "name": "100k+ Task-Boundary Handoff (Cold-Reset vs. Carry-Over Test)",
+      "targetMechanism": "USER_INPUT boundary drop & cold-context carry-over penalty",
+      "contextTier": "100k+ -> fresh",
+      "precondition": "Run immediately after a completed ~100k+ task. Control A reuses the existing session; Treatment B runs /clear (or starts a fresh session) before receiving Task 2.",
+      "prompt": "New unrelated task: Inspect `server/model-manifest/manifest.ts` and `server/model-manifest/schema.ts`, and explain in 3 concise bullets how the remote model manifest is validated and prevented from downgrading bundled prices.",
+      "qualityRubric": [
+        "Covers transport/size hardening",
+        "Covers Zod schema & semantic validation",
+        "Covers monotonic updatedAt anti-downgrade & bundled fallback"
+      ]
+    }
+  ]
+}
