@@ -18,9 +18,10 @@ Unlike OpenAI Codex (`/responses` + sticky `prompt_cache_key` + 128-token KV blo
 | **Turn-boundary & TTL** | High stickiness across user turns | 43.5% drop rate on `<120s` turns after `USER_INPUT`; 5–10 min idle eviction | Fragmented user pings and carrying finished 100k+ sessions into new tasks burn massive fresh input. |
 
 > **Honest target & verified A/B results**:
-> - **Single open-ended audit (Scenario 1)**: v0.3 Precision Batching beat Control A on **fresh input (-13.1%)**, **max context (-12.5%)**, **turns (-11.8%)**, and **total cost (-10.8%: `$0.5315` vs `$0.5957`)**, while reversing v0.2's over-reading regression (`$0.8329` → `$0.5315`, **-36.2%**).
-> - **Multi-task boundary (Scenario 2)**: Clearing before Task 2 cut cost from `$0.3896` to `$0.0638` (**-83.6%**) with identical answer quality.
-> - **What a prompt-only skill CANNOT fix**: Google's ~2,050-token tail floor and best-effort TPU replica drift. Always optimize for **total fresh tokens & USD per completed task**, not raw `cache_hit %` alone.
+> - **4-Tier Fair A/B Matrix (67k / 123k / 230k / 395k, 8 parallel subagents)**: Treatment B beat Control A in **4/4 tiers** (`-10.1%`, `-6.5%`, `-2.8%`, `-23.3%`; overall **-13.3% cost**, **-15.2% turns**, **-23.5% tool calls**).
+> - **Single open-ended audit (Scenario 1)**: v0.3 Precision Batching beat Control A on **fresh input (-13.1%)**, **max context (-12.5%)**, and **total cost (-10.8%: `$0.5315` vs `$0.5957`)**.
+> - **Multi-task boundary (Scenario 2)**: Clearing before Task 2 cut cost from `$0.3896` to `$0.0638` (**-83.6%**) with identical answer quality; running the same audit at `69k` vs `397k` cost `$1.31` vs `$4.21` (**-68.8%**).
+> - **What a prompt-only skill CANNOT fix**: Google's ~2,050-token tail floor and best-effort TPU replica drift (especially under high parallel concurrency — 8 simultaneous Neon sessions hit repeated `0%` drifts on both A and B). Always optimize for **total fresh tokens & USD per completed task**, not raw `cache_hit %` alone.
 
 ---
 
