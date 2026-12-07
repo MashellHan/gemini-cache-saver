@@ -1,73 +1,55 @@
 ---
 name: gemini-cache-saver
-description: "Optimize prompt cache hit rate and reduce fresh-input token cost for Gemini 4 (Neon/Hydrogen) and other implicit-caching LLMs without degrading agent capability. Use when running long-lived coding agents, multi-turn tool loops, or diagnosing low cache hit rates (<92%), 2,050-token tail recomputation, turn-boundary cache breaks, mid-session cache drops, or auto-compaction storms."
+description: "Non-invasive prompt-cache micro-tweaks for Gemini 4 (Neon/Hydrogen) and other implicit-caching LLMs. Exploit Gemini's 2,050-token tail-recomputation threshold and prefix-stability mechanics to cut fresh-input token cost without changing how the agent thinks, plans, or solves tasks."
 ---
 
 # Gemini Cache Saver
 
-Reduce fresh-input token burn on **Gemini 4 (Neon / Hydrogen)** and other **implicit prompt-caching** backends without sacrificing reasoning quality, thoroughness, or verification coverage.
+Lightweight, **non-invasive** prompt-cache tweaks for **Gemini 4 (Neon / Hydrogen)**.
 
-## Why Gemini 4 Behaves Differently (Routing & KV-Block Model)
-
-Unlike OpenAI Codex (`/responses` + sticky `prompt_cache_key` + 128-token KV blocks), Gemini 4 uses **best-effort load-balanced routing** (no sticky cache key) and a **~2,050-token trailing recomputation window**:
-
-| Dimension | Codex (OpenAI `/responses`) | Gemini 4 (Neon / Hydrogen) | Practical Consequence |
-| --- | --- | --- | --- |
-| **Routing affinity** | Sticky router (`prompt_cache_key` hashes to same warm GPU node) | Best-effort load balancer (no sticky key; can drift to a cold TPU node) | Any drift drops cache to `0%` for that turn; cost of a drift scales linearly with context size (`100k` vs `400k` = 4x penalty). |
-| **KV block / tail floor** | 128-token granularity | ~2,050-token trailing window recomputed whenever new tokens `< 2,050` | Small incremental turns (`+300` tokens) pay `~2,350` fresh tokens regardless of client (`agy`, OpenCode, Pi). |
-| **Turn-boundary & TTL** | High stickiness across user turns | 43.5% drop rate on `<120s` turns after `USER_INPUT`; 5–10 min idle eviction | Fragmented user pings and carrying finished 100k+ sessions into new tasks burn massive fresh input. |
-
-> **Honest target & verified A/B results**:
-> - **4-Tier Fair A/B Matrix (67k / 123k / 230k / 395k, 8 parallel subagents)**: Treatment B beat Control A in **4/4 tiers** (`-10.1%`, `-6.5%`, `-2.8%`, `-23.3%`; overall **-13.3% cost**, **-15.2% turns**, **-23.5% tool calls**).
-> - **Single open-ended audit (Scenario 1)**: v0.3 Precision Batching beat Control A on **fresh input (-13.1%)**, **max context (-12.5%)**, and **total cost (-10.8%: `$0.5315` vs `$0.5957`)**.
-> - **Multi-task boundary (Scenario 2)**: Clearing before Task 2 cut cost from `$0.3896` to `$0.0638` (**-83.6%**) with identical answer quality; running the same audit at `69k` vs `397k` cost `$1.31` vs `$4.21` (**-68.8%**).
-> - **What a prompt-only skill CANNOT fix**: Google's ~2,050-token tail floor and best-effort TPU replica drift (especially under high parallel concurrency — 8 simultaneous Neon sessions hit repeated `0%` drifts on both A and B). Always optimize for **total fresh tokens & USD per completed task**, not raw `cache_hit %` alone.
+**Core principle**: Do **not** change how the agent plans, reasons, or verifies. Only apply targeted micro-tweaks that exploit Gemini 4's actual KV-cache mechanics.
 
 ---
 
-## The 5 Operating Rules (Zero Capability Loss)
+## Gemini 4 Cache Mechanics (What You Can Actually Exploit)
 
-### Rule 1: One-Shot Complete Briefs — Eliminate `USER_INPUT` Fragmentation (Highest Leverage)
-Every external `USER_INPUT` / inter-agent ping risks a **43.5% prefix reset** at the turn boundary.
-- **DO**: Give workers / subagents a **complete, self-contained brief** (goal, target files, acceptance checks, stop condition) so they execute in **one continuous hot tool loop** (`96%–98.2%` hit rate) instead of 5–10 fragmented back-and-forth turns.
-- **DO**: When you are the worker, finish the entire logical slice before returning control — do not pause mid-task to ask trivial confirmation questions that force an extra `USER_INPUT` round-trip.
-
-### Rule 2: Precision Batching — Parallelize Known Reads, Never Speculatively Over-Read
-Every extra turn pays at least ~2,050 fresh tokens, **but** blindly reading 10 speculative files in parallel inflates fresh input far more than 2,050 tokens per turn (observed in Fair A/B Scenario 1: 47 speculative tool calls cost `$0.83` vs 34 targeted calls at `$0.60`, even with 35% fewer turns).
-- **DO**: Batch **only already-identified, directly needed** reads/searches in parallel (e.g., 1 fast `rg`/`git grep` to locate exact files & line ranges, then 1 parallel batch of targeted `read_file` calls with `StartLine`/`EndLine`).
-- **DO**: Combine related verification checks into **one compound command** (e.g., focused tests + lint in one shell call).
-- **DON'T**: Never dump entire 1,000-line files or speculatively read extra "just in case" files solely to maximize parallelism.
-- **DON'T**: Never issue 1 trivial read per turn when the next 3–5 exact targets are already known; never re-read unchanged files.
-
-### Rule 3: Zero Polling Loops (Prevent Context Bloat & Compaction Storms)
-Repeated `status` / `sleep` polling pays the 2,050 tail tax every turn AND pushes context toward the 450k compaction cliff.
-- **DO**: Use event-driven wakeups, background task notifications, or a single bounded wait.
-- **DON'T**: Never poll a running task or CI job in a tight loop.
-
-### Rule 4: Stay in the Sweet-Spot Window (`80k–220k`) & Detect Stuck-at-10k Loops
-- Below `50k`, the 2,050 tail tax limits hit rate mathematically (`<95%`).
-- Above `280k`, any replica drift re-bills 300k–500k fresh tokens, and `>= 450k` triggers catastrophic auto-compaction storms.
-- **DO**: Keep active working sessions under **~220k–250k**. If a single complex task crosses `220k` at a clean phase boundary (e.g., diagnosis done → implementation starting), write a 5-line state summary and `/compact` **once**.
-- **DO**: If `cache_read` is pinned to `<= 15k` for **2 consecutive turns** while context `> 50k` (sliding-window prefix mutation), stop immediately, save a 5-line handoff, and `/clear`.
-
-### Rule 5: Hot-Preserve, Cold-Reset (Worker Conservative + Lead Fallback)
-- **Hot** (`< 3 min` since last turn, same task): Protect the prefix strictly. Do not mutate system instructions, tool sets, or `/compact` mid-burst.
-- **Cold / Task Boundary** (task finished, OR idle `>= 10 min` with context `>= 100k`): Never carry an unrelated 100k–400k task history into a new task. In Fair A/B Scenario 2, starting Task 2 inside a finished 110k session hit a `USER_INPUT` boundary reset and cost **$0.3896** (`115.1k` fresh), whereas `/clear`ing first cost **$0.0638** (`15.0k` fresh) — **-83.6% cost** with identical answer quality.
-  - **Worker conservative self-reset**: Once a PR is merged / task closed, handoff receipt sent, and zero blockers remain → `/clear` before taking the next task.
-  - **Lead / orchestrator fallback**: Before assigning a new task to a worker idle `>= 10 min` with `>= 100k` context, instruct `/clear` first.
-  - **Metric trap warning**: Do not optimize for raw `cache_hit %` alone! Carrying a bloated 110k session had a higher `cache_hit %` (`65.7%` vs `51.5%`) yet cost **6.1x more USD**. Optimize for **total fresh tokens & USD per completed task**.
+| Mechanism | Behavior on Gemini 4 | What It Means |
+| --- | --- | --- |
+| **~2,050-token tail floor** | When a turn adds `< 2,050` new tokens, Gemini recomputes the trailing ~2,050 tokens at full fresh-input price (`20x` cached rate). When a turn adds `>= 2,050` tokens, you pay **zero extra tail penalty**. | Avoid tiny `+200`–`+500` token "micro-turns" when the next step is already obvious; group adjacent tiny tool calls so each turn carries real work (`>= ~2,100` tokens when natural). |
+| **Prefix immutability** | Any mutation to earlier messages, system reminders, tool schemas, or sliding-window trimming breaks the entire prefix (`cache_read` drops to ~10k or `0`). | Never rewrite or compact an active **hot** prefix; never ignore a stuck-at-10k loop. |
+| **Best-effort TPU routing + 5–10 min TTL** | No sticky `prompt_cache_key`. Random replica drift drops one turn to `0%`, and `>= 5–10 min` idle evicts cache. Drift penalty scales linearly with carried context (`400k` drift = `4x` cost of `100k` drift). | Keep finished unrelated tasks out of the next task's prefix (`/clear` only after a task is truly done). |
 
 ---
 
-## Diagnostic CLI: Audit Your Own Cache Loss & Context Tiers
+## 4 Non-Invasive Micro-Tweaks (Zero Workflow Disruption)
 
-Run the zero-dependency analyzer against local Antigravity CLI transcripts (`~/.gemini/antigravity-cli/brain`):
+### Tweak 1: Cross the 2,050-Token Stride Naturally (No Speculative Over-Reading)
+- **When you already know 2–4 small independent reads or shell checks**: fire them in **one parallel turn** instead of 3 tiny `+300`-token turns that each trigger the ~2,050 tail-recomputation penalty.
+- **Guardrail**: Never read extra "just in case" files or dump whole 1,000-line files just to look batched. Use a quick `grep` / `rg` first if paths are unknown, then batch only the confirmed targets.
 
-```bash
-node scripts/analyze-cache.mjs --days 7
-```
+### Tweak 2: Keep Tool Output Clean & Bounded
+- Every extra kilobyte dumped into context is re-billed in full if a TPU replica drift hits on a later turn.
+- Prefer `StartLine`/`EndLine` slices and filtered command output (`| head`, `--oneline`, targeted test file) over dumping full logs or un-truncated files.
+- Never re-read unchanged files already in context; never poll background tasks in a tight `status` loop.
 
-It reports:
-1. Per-model cache hit rate & failure breakdown (`USER_INPUT` boundary drops, `<2m` replica drops, `>=5m` idle TTL drops, `>=400k` compaction cliffs, stuck-at-10k streaks, and ~2,050 tail-tax turns).
-2. Per-context-tier breakdown (`<30k`, `30k–80k`, `80k–150k`, `150k–250k`, `250k–400k`, `400k+`) comparing actual hit rate vs continuous hot-loop hit rate and projected cost savings.
-3. Top 5 fresh-input burning sessions.
+### Tweak 3: Protect Hot Prefixes — Never Mid-Burst Compact
+- While actively working on a task (turns `< 3 min` apart), keep the prefix strictly append-only.
+- **Circuit breaker only**: If you observe `cache_read <= 15k` for **2 consecutive turns** while context `> 50k` (sliding-window prefix corruption), write a 5-line state note and `/clear` to stop bleeding 100k+ fresh tokens per turn.
+
+### Tweak 4: Clean Boundary Reset (Between Unrelated Tasks Only)
+- Never alter your workflow *inside* a task.
+- Only **after** a task/PR is completely finished (or after an idle gap `>= 10 min` with context `>= 100k` when cache is already cold), `/clear` before starting an unrelated next task. Carrying a finished 110k session into an unrelated Task 2 cost **6.1x more** in our A/B test (`$0.3896` vs `$0.0638`, `-83.6%`).
+
+---
+
+## Reusable Benchmark & Diagnostic Tools
+
+1. **Audit your last 7 days of local transcripts** (zero dependencies):
+   ```bash
+   node scripts/analyze-cache.mjs --days 7
+   ```
+2. **Score any fair Control A vs. Treatment B experiment** against the reusable test suite (`benchmarks/cases.json`):
+   ```bash
+   node benchmarks/score-ab.mjs --case C2 --a <control-conv-id> --b <treatment-conv-id>
+   ```
+   Always evaluate on **total USD & fresh tokens + output quality**, not raw `cache_hit %` alone (carrying stale context inflates `cache_hit %` while multiplying real USD cost).
