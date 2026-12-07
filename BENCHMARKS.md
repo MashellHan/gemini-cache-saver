@@ -27,6 +27,26 @@ Pricing used: Fresh Input `$3.00/M`, Cached Input `$0.15/M`, Output `$15.00/M`.
 | `400k+` (avg 455k) | 6,107 | 84.95% | 94.07% | 99.5% | $1,675 | $953 | **-43.1%** |
 | **Total** | **32,223** | **84.13%** | **~93%–94%** | — | **$5,079** | **$3,008** | **-40.8% (~$2,071/wk)** |
 
+## 4. Fair Open-Ended A/B Benchmark (v0.2 Validation, `gemini-4-neon-medium`)
+
+Two real-world scenarios with **identical task prompts** (no artificial sequential handicap):
+
+### Scenario 1: Open-Ended 4-Area Codebase Audit (Single Task, No File Paths Given)
+| Group | Turns | Tool Calls | Tools/Turn | Max Ctx | Fresh Input | Cached Input | Cache Hit | Est. Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Control A (No Skill)** | 17 | 34 | 2.00 | 109.8k | 115.9k | 804.3k | **87.40%** | **$0.5957** |
+| **Treatment B (v0.2 Skill)** | 11 (-35%) | 47 (+38%) | 4.27 | 172.9k | 172.9k | 913.1k | 84.08% | $0.8329 |
+
+- **Honest finding (negative result that drove v0.3)**: v0.2's aggressive "batch everything" rule cut turns by 35% (`17 -> 11`), but caused Treatment B to speculatively read 13 extra files (`+57k` fresh input), costing **+39.8% more** than Control A! This directly motivated **v0.3 Rule 2 (Precision Batching)**: grep first to locate exact files/line ranges, then batch only confirmed targets.
+
+### Scenario 2: Multi-Task Boundary (Task 2 After Task 1 Finished at ~110k Context)
+| Group | Turns | Max Ctx | Fresh Input | Cached Input | Cache Hit | Est. Cost | Cost vs Control |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Control A (Reuse 110k session)** | 3 | 113.0k | 115.1k | 220.2k | 65.68% | **$0.3896** | baseline |
+| **Treatment B (`/clear` first)** | 3 | 13.0k | **15.0k** | 15.9k | 51.45% | **$0.0638** | **-83.6% (6.1x cheaper)** |
+
+- **Key proof**: Reusing a finished 110k session triggered a `USER_INPUT` boundary cache miss (`t1: 109.9k fresh, 0.0k cached`), paying **$0.3896** even though its raw cache hit % (`65.68%`) looked higher than the cleared session (`51.45%`). Clearing at task boundaries saved **83.6% of total cost** with identical 3-bullet output quality.
+
 ## 3. Root-Cause Breakdown (`gemini-4-neon`, `<120s` Drops)
 
 - After `USER_INPUT`: **43.5%** drop rate (`701 / 1,612` turns, `187.0M` fresh)
