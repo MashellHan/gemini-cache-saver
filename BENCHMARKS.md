@@ -32,12 +32,13 @@ Pricing used: Fresh Input `$3.00/M`, Cached Input `$0.15/M`, Output `$15.00/M`.
 Two real-world scenarios with **identical task prompts** (no artificial sequential handicap):
 
 ### Scenario 1: Open-Ended 4-Area Codebase Audit (Single Task, No File Paths Given)
-| Group | Turns | Tool Calls | Tools/Turn | Max Ctx | Fresh Input | Cached Input | Cache Hit | Est. Cost |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Control A (No Skill)** | 17 | 34 | 2.00 | 109.8k | 115.9k | 804.3k | **87.40%** | **$0.5957** |
-| **Treatment B (v0.2 Skill)** | 11 (-35%) | 47 (+38%) | 4.27 | 172.9k | 172.9k | 913.1k | 84.08% | $0.8329 |
+| Group | Turns | Tool Calls | Tools/Turn | Max Ctx | Fresh Input | Cached Input | Cache Hit | Est. Cost | vs Control A |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Control A (No Skill)** | 17 | 34 | 2.00 | 109.8k | 115.9k | 804.3k | 87.40% | $0.5957 | baseline |
+| **Treatment B (v0.2 Aggressive Batch)** | 11 (-35%) | 47 (+38%) | 4.27 | 172.9k | 172.9k | 913.1k | 84.08% | $0.8329 | +39.8% (worse) |
+| **Treatment C (v0.3 Precision Batch)** | **15 (-11.8%)** | **31 (-8.8%)** | 2.07 | **96.1k (-12.5%)** | **100.7k (-13.1%)** | 646.4k | 86.52% | **$0.5315** | **-10.8% (winner)** |
 
-- **Honest finding (negative result that drove v0.3)**: v0.2's aggressive "batch everything" rule cut turns by 35% (`17 -> 11`), but caused Treatment B to speculatively read 13 extra files (`+57k` fresh input), costing **+39.8% more** than Control A! This directly motivated **v0.3 Rule 2 (Precision Batching)**: grep first to locate exact files/line ranges, then batch only confirmed targets.
+- **Key lesson**: v0.2's aggressive "batch everything" rule cut turns by 35% (`17 -> 11`), but caused speculative over-reading (+13 extra tool calls, +57k fresh tokens, **+39.8% cost**). Switching to **v0.3 Precision Batching** (grep first, batch only confirmed targets) cut fresh input by **-13.1%**, max context by **-12.5%**, and total cost by **-10.8% vs Control A** (**-36.2% vs v0.2**), while producing an equally thorough 4-area report with 3 concrete security edge cases (including an `elevated-install.mjs` TOCTOU symlink window that Control A missed).
 
 ### Scenario 2: Multi-Task Boundary (Task 2 After Task 1 Finished at ~110k Context)
 | Group | Turns | Max Ctx | Fresh Input | Cached Input | Cache Hit | Est. Cost | Cost vs Control |
