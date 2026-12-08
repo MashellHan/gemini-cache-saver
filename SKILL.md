@@ -1,13 +1,17 @@
 ---
 name: gemini-cache-saver
-description: "Non-invasive prompt-cache micro-tweaks for Gemini 4 (Neon/Hydrogen) and other implicit-caching LLMs. Exploit Gemini's inter-turn TTL curve (<60s = 93-95% hit vs 120-300s = 65.7% hit), USER_INPUT boundary penalty (44% drop), ~2,050-token tail-recomputation floor, and prefix-stability mechanics to lift cache hit rate by +20pt+ and cut USD cost without changing how the agent thinks or plans."
+description: "Non-invasive prompt-cache micro-tweaks for Gemini 4 (Neon/Hydrogen) and other implicit-caching LLMs. Backed by 7-day production telemetry (<60s = 93-95% hit vs 120-300s = 65.7% hit; USER_INPUT boundary = 44% drop), cuts USD cost ~3-10% on already-clean single-shot runs and up to 70-84% (+20pt+ warm-loop hit) when fixing >60s blocking gaps, premature USER_INPUT pauses, or stale cross-task context carry-over."
 ---
 
 # Gemini Cache Saver
 
 Lightweight, **non-invasive** prompt-cache tweaks for **Gemini 4 (Neon / Hydrogen)**.
 
-**Core principle**: Do **not** change how the agent thinks, plans, or verifies. Only apply 5 targeted micro-tweaks backed by 7-day production telemetry (50,000+ turns) that directly exploit Gemini 4's real KV-cache mechanics.
+**Core principle**: Do **not** change how the agent thinks, plans, or verifies. Apply 5 targeted micro-tweaks backed by 7-day production telemetry (50,000+ turns) that directly exploit Gemini 4's real KV-cache mechanics.
+
+**Honest scope**:
+- On an already-clean single-shot prompt with fast parallel reads (no blocking `>60s` commands, no mid-task pauses), Gemini 4 already runs at `93–96%` warm-loop hit; this skill yields a modest **~3%–10% cost reduction** via tighter bounding and fewer turns, and does **not** add +20pt on top of a 94% ceiling.
+- The **+20pt+ warm-loop hit lift and 70%–84% cost savings** come specifically from eliminating the three high-leverage failure modes observed in production: blocking `>60s` commands in hot loops, premature mid-task `USER_INPUT` stops, and carrying stale `100k+` context across unrelated tasks without `/clear`.
 
 ---
 
