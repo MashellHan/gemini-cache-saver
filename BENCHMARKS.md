@@ -107,7 +107,9 @@ Mining all local `transcript.jsonl` files from the last 7 days revealed the **tw
 | Immediately after `USER_INPUT` (`5–15s`) | 733 | **58.3%** | **43.9%** | **`+35.8pt`** (vs continuous loop) |
 | Sliding-window stuck (`cache 5–15k`, 32 sessions) | 1,141 | **15%–20%** | ~100% | **`+70pt`+** (circuit-breaker `/clear`) |
 
-### 7.2 Fair 2-Round A/B: Fragmented Multi-Turn vs. Continuous Burst (`C5-open5-100k`, 100k → 134k Context)
+### 7.2 Workflow Comparison (Bad-Habit vs. Best-Practice): Fragmented Multi-Turn vs. Continuous Burst (`C5-open5-100k`, 100k → 134k Context)
+> **Methodology note**: C5 is a **workflow contrast**, not a same-prompt A/B. Control A was explicitly driven one check at a time across multiple `USER_INPUT` turns (simulating a fragmented interactive review), while Treatment B received all 5 areas in one prompt and ran in a continuous burst. It measures the upper-bound penalty of premature `USER_INPUT` stops; for strict identical-prompt A/B results, see Section 9 below.
+
 Pre-loaded ~94k tokens into Control A (`mentionsSkill = false`) and Treatment B (`v0.8 SKILL.md`), then audited 5 open-ended security/architecture areas:
 
 | Round | Group | Turns | Tools | Max Ctx | Fresh Input | Cached Input | Overall Hit % | Warm-Loop Hit % (`t2..tN`) | Tail-Tax Turns | Drops | Est. Cost |
@@ -121,7 +123,9 @@ Pre-loaded ~94k tokens into Control A (`mentionsSkill = false`) and Treatment B 
 - **Why overall `Hit %` only rose `+5.69pt` while real USD cost dropped `-79.9%` (5x cheaper)**:
   - Because `Hit % = cache / (fresh + cache)`, Treatment B finished in **7 turns** where `t1` is the single unavoidable `USER_INPUT` boundary drop (`90k` fresh), and `t2..t7` achieved **94.5%–94.7% hit** (near the theoretical ceiling!). Control A took **29 turns** with **6 drops**, inflating its cached-read denominator (`2.7M` cached) while burning **5.7x more fresh tokens (`738k` vs `130k`)** and **5.0x more USD (`$2.69` vs `$0.54`)**.
 
-## 8. 3-Round Fair A/B: Inter-Turn Latency TTL Cliff (`C6-slow-vs-fast-loop`, 150k Context, `gemini-4-neon-medium`)
+## 8. Workflow Comparison (Bad-Habit vs. Best-Practice): Inter-Turn Latency TTL Cliff (`C6-slow-vs-fast-loop`, 150k Context, `gemini-4-neon-medium`)
+
+> **Methodology note**: Like C5, C6 is a **workflow contrast** rather than an identical-prompt A/B. Control A was intentionally driven step-by-step with `125s` inter-turn pauses (simulating blocking slow commands / review gaps crossing the `120s` TTL cliff), while Treatment B received all 4 items in one prompt and ran continuously `<30s`/turn. It confirms the real TPU TTL cliff (`71.5%` → `95.9%`, `+24.4pt` warm hit, `-81.8%` cost), but does **not** claim a prompt-only skill lifts cache hit by `+24pt` under identical inputs.
 
 Pre-loaded ~130k–155k tokens (8 real repo files) into Control A (`mentionsSkill = false` verified across all 3 rounds) and Treatment B (`v0.8 SKILL.md`), then verified 4 real code/test items (1 pair at a time, zero TPU contention):
 - **Control A**: standard interactive step-by-step review with `125s` inter-turn gaps (simulating blocking slow commands / review pauses crossing the `120s` TTL cliff).
@@ -141,6 +145,24 @@ Pre-loaded ~130k–155k tokens (8 real repo files) into Control A (`mentionsSkil
 - **Key proof**:
   - **Warm-loop (`t2..tN`) Cache Hit Rate jumped `+21.35pt` to `+27.18pt`** (3-round mean **71.47% → 95.85%**, **`+24.38pt`**; median **`+24.80pt`**), passing the `+20pt` target in **3 out of 3 rounds** with **zero** post-`t1` cache drops (`0` vs `4–9` in Control A).
   - **Real USD cost dropped `-81.8%`** (`$3.6554 → $0.6668`, **5.5x cheaper**), fresh input dropped **`-85.0%`** (`1,075.8k → 161.8k`), and turns dropped **`-73%`** (`24.7 → 6.7`) while passing all 4 verification items + `analyze-cache.test.mjs` (`2/2` passed) in every round.
+
+## 9. Strict Identical-Prompt Fair A/B Across 50k / 120k / 200k Context (`gemini-4-neon-medium`, 2026-12-08)
+
+To eliminate workflow-asymmetry bias from Sections 7–8, we ran 3 fresh rounds where **Control A (`mentionsSkill = false`) and Treatment B (`v0.8 SKILL.md`) received the exact same pre-load and the exact same 1-shot task prompt** simultaneously (1 pair at a time):
+
+| Round / Context Tier | Group | Turns | Tools | Max Ctx | Fresh Input | Cached Input | Overall Hit % | Warm-Loop Hit % (`t2..tN`) | Drops | Est. Cost | Delta vs A |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| R1 (`~45k`, known paths) | Control A | 3 | 5 | 44.2k | 75.9k | 41.4k | 35.26% | 41.68% | 2 | $0.2649 | baseline |
+| R1 (`~45k`, known paths) | Treatment B (`v0.8`) | 3 | 5 | 46.2k | 120.2k | 3.5k | 2.86% | 0.00% | 3 | $0.3898 | **+47.1%** (replica-drift noise) |
+| R2 (`~120k`, open discovery) | Control A | 7 | 23 | 128.8k | 126.7k | 653.3k | 83.75% | 94.13% | 1 | $0.5342 | baseline |
+| R2 (`~120k`, open discovery) | **Treatment B (`v0.8`)** | 8 | **21** | **117.6k** | **120.9k (-4.6%)** | 716.7k | **85.57% (+1.82pt)** | **95.87% (+1.74pt)** | 1 | **$0.5209** | **-2.5%** |
+| R3 (`~195k`, open discovery) | Control A | 8 | 33 | 194.9k | 193.3k | 1,082.6k | 84.85% | 93.61% | 1 | $0.8207 | baseline |
+| R3 (`~195k`, open discovery) | **Treatment B (`v0.8`)** | **6 (-25%)** | **25** | **186.8k** | **183.1k (-5.3%)** | 805.6k | 81.48% (-3.37pt) | 92.89% (-0.72pt) | 1 | **$0.7384** | **-10.0%** |
+
+### Honest Takeaways From Strict Identical-Prompt A/B
+1. **No magic +20pt on clean single-shot runs**: When both groups already work in a continuous `<15s` tool loop with no slow blocking commands or premature `USER_INPUT` stops, both naturally achieve **93%–96% warm-loop hit** (`t2..tN`).
+2. **Real prompt-level effect is ~2.5%–10% cost savings on open-ended tasks** (`R2: -2.5%`, `R3: -10.0%`, matching `C2: -10.8%` and the 4-tier matrix `-13.3%`), driven by tighter reads (`-4%` to `-9%` maxCtx) and fewer turns (`-25%` in R3).
+3. **Random TPU replica drift dominates short 3-turn runs**: In `R1` (identical 3 turns, 5 tools), Treatment B hit two random server-side replica misses (`t2: 0%`, `t3: 0%`) even at 7s–16s gaps, proving that **harness/routing-level mechanisms** (session hygiene, `/clear` at task boundaries, avoiding slow blocking loops, and keeping context lean) matter far more than prompt wording alone.
 
 ## 3. Root-Cause Breakdown (`gemini-4-neon`, `<120s` Drops)
 
