@@ -1,5 +1,7 @@
 # gemini-cache-saver
 
+English | [简体中文](./README.zh-CN.md)
+
 An open-source Agent Skill (`SKILL.md`) and local transcript diagnostic CLI for optimizing **Prompt Cache hit rate** and reducing **fresh-input token cost** on **Gemini 4 (Neon / Hydrogen)** and other implicit-caching LLMs — without degrading agent capability.
 
 ## Why?
